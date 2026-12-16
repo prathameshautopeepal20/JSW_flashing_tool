@@ -1,0 +1,30 @@
+name: flash_demo
+description: FlashPro - 4-lane ECU flash station (login + main screen) using the PFS dongle code.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.1.4 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  get: ^4.6.6
+  dio: ^5.3.3
+  get_storage: ^2.1.1
+
+  # Same dongle / UDS / seed-key packages as Simpson SiDia PFS (copied unchanged)
+  ap_dongle_comm:
+    path: apDongleComm-main
+  ap_diagnostic:
+    path: ap_diagnostic
+  ecu_seedkey:
+    path: ecuSeedkey-main
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
