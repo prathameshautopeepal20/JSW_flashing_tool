@@ -75,6 +75,11 @@ class ApiService {
     }
   }
 
+    /// List No lookup. One call returns the ECU (protocol, TX/RX, DTC/PID
+  /// datasets, seed-key) and its flash config (sequence file + flash file).
+  Future<Map<String, dynamic>> getVariantByCode(String variantCode) =>
+      _get(ApiUrls.variantList, 'VariantService', query: {'variant_code': variantCode});
+
   Future<AllModel> getModels() async =>
       AllModel.fromJson(await _get(ApiUrls.models, 'ModelsService'));
 

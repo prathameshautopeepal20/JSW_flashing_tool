@@ -24,6 +24,7 @@ import '../../modals/all.models.dart' as all_ds;
 import '../../modals/listNumber.model.dart' as list_ds;
 import '../../modals/pidDataset.model.dart' as pid_ds;
 import '../../routes/app_pages.dart';
+import '../../modals/listNumber.model.dart' as list_ds;
 import 'flash_lane.dart';
 import 'package:get_storage/get_storage.dart';
 
@@ -380,6 +381,99 @@ class MainController extends GetxController {
     return _variantListCache = await _api.getVariantsList();
   }
 
+
+    /// GET variant/list/?variant_code=<List No>
+  /// One call gives everything: ECU protocol, TX/RX headers, DTC/PID dataset ids,
+  /// seed-key algo, flash config (sequence file, checksum) and the flash file.
+  Future<_IdentifiedEcu> identifyFromListNumber(String scanned) async {
+    final code = scanned.trim();
+    final data = await _api.getVariantByCode(code);
+    final results = (data['results'] as List?)?.whereType<Map>().toList() ?? [];
+    if (results.isEmpty) throw Exception('List Number "$code" not found.');
+
+    // Exact variant_code match first, otherwise the first result.
+    var variant = Map<String, dynamic>.from(results.first);
+    for (final r in results) {
+      if ((r['variant_code'] ?? '').toString().toUpperCase() == code.toUpperCase()) {
+        variant = Map<String, dynamic>.from(r);
+        break;
+      }
+    }
+
+    final subModel = variant['sub_model'] is Map
+        ? Map<String, dynamic>.from(variant['sub_model'] as Map)
+        : <String, dynamic>{};
+
+    // ECU: lowest priority number first
+    final ecus = ((subModel['ecus'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (ecus.isEmpty) throw Exception('No ECU configured for List Number "$code".');
+    ecus.sort((a, b) => ((a['priority'] as num?) ?? 99).compareTo((b['priority'] as num?) ?? 99));
+    final ecuJson = ecus.first;
+
+    // Flash config of that ECU (sequence file, checksum type, ecu map file, files)
+    final flashCfgs = ((ecuJson['ecu'] as List?) ?? [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (flashCfgs.isEmpty) {
+      throw Exception('No flash configuration for ECU "${ecuJson['name']}".');
+    }
+    final flashCfg = flashCfgs.first;
+
+    List<all_ds.Dataset> datasets(String key) => ((ecuJson[key] as List?) ?? [])
+        .whereType<Map>()
+        .map((x) => all_ds.Dataset.fromJson(Map<String, dynamic>.from(x)))
+        .toList();
+
+    final ecuEntry = all_ds.SubmodelModelecu(
+      id: ecuJson['id'] as int?,
+      ecu: all_ds.Ecu.fromJson(ecuJson),
+      datasets: datasets('datasets'),
+      pidDatasets: datasets('pid_datasets'),
+      flashFile: all_ds.FlashFile.fromJson(flashCfg),
+    );
+
+    // Flash file: variant_ecu production SW (latest first) -> first file in the flash config
+    String? flashFileUrl;
+    String? datasetType;
+    final ecuId = ecuJson['id'];
+    final variantEcus = ((variant['variant_ecu'] as List?) ?? [])
+        .whereType<Map>()
+        .where((v) => v['ecu'] is Map && (v['ecu'] as Map)['id'] == ecuId && v['is_active'] != false)
+        .toList()
+      ..sort((a, b) => (b['is_latest'] == true ? 1 : 0) - (a['is_latest'] == true ? 1 : 0));
+    for (final v in variantEcus) {
+      final sw = v['production_sw_id'];
+      final url = sw is Map ? sw['data_file']?.toString() : null;
+      if (url != null && url.isNotEmpty) {
+        flashFileUrl = url;
+        datasetType = 'Production SW';
+        break;
+      }
+    }
+    if (flashFileUrl == null) {
+      final files = ((flashCfg['file'] as List?) ?? []).whereType<Map>().toList();
+      final url = files.isNotEmpty ? files.first['data_file']?.toString() : null;
+      if (url != null && url.isNotEmpty) {
+        flashFileUrl = url;
+        datasetType = 'ECU flash file';
+      }
+    }
+    if (flashFileUrl == null) throw Exception('No flash file found for List Number "$code".');
+
+    return _IdentifiedEcu(
+      ecuEntry: ecuEntry,
+      variantCode: variant['variant_code']?.toString(),
+      modelName: variant['vehicle_model']?.toString(),
+      subModelName: subModel['name']?.toString(),
+      flashFileUrl: flashFileUrl,
+      datasetType: datasetType,
+    );
+  }
+
   Future<void> onScanListNumberForLane(int laneIndex) async {
     final lane = lanes[laneIndex];
     var scanned = lane.listNumberController.text.trim();
@@ -399,11 +493,11 @@ class MainController extends GetxController {
       return;
     }
     if (lane.isLookingUpListNumber.value || _laneIsBusy(laneIndex)) return;
-    if (!ApiSession.hasToken) {
-      lane.listNumberError.value =
-          'No server token. Set apiUsername / apiPassword in app_constants.dart and log in again.';
-      return;
-    }
+    // if (!ApiSession.hasToken) {
+    //   lane.listNumberError.value =
+    //       'No server token. Set apiUsername / apiPassword in app_constants.dart and log in again.';
+    //   return;
+    // }
 
     lane.isLookingUpListNumber.value = true;
     lane.listNumberError.value = '';
@@ -422,7 +516,7 @@ class MainController extends GetxController {
     }
   }
 
-  Future<_IdentifiedEcu> identifyFromListNumber(String scanned) async {
+  Future<_IdentifiedEcu> identifyFromListNumberFromCatalog(String scanned) async {
     String leadingToken(String raw) {
       final match = RegExp(r'^[A-Za-z0-9.]+').firstMatch(raw.trim());
       return (match?.group(0) ?? raw.trim()).toUpperCase();

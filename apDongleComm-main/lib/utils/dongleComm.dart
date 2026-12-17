@@ -20,42 +20,70 @@ class DongleComm {
   // channelId defaults to '00' if null — matches .NET ChannelId = "00"
   String get ch => channelId ?? '00';
 
+  // Future<Uint8List?> securityAccess() async {
+  //   String command;
+  //   // channelId defaults to '00' if null (matches .NET ChannelId = "00")
+  //   final ch = channelId ?? '00';
+
+  //      if (isChannel) {
+  //     // AutoPeepal key (from the .NET code). Simpson key was: 47313030706d69737061adb0
+  //     command = '500A${ch}47313030746565727061d13e';
+  //   } else {
+  //     command = '500A47313030746565727061d13e';
+  //   }
+  //   print("📤 Security Command String: $command");
+  //   final bytes = comm!.hexToBytes(command);
+
+  //   print("📤 Security Command Bytes Length: ${bytes.length}");
+  //   print(
+  //     "📤 Security Command HEX: ${bytes.map((e) => e.toRadixString(16).padLeft(2, '0')).join(' ')}",
+  //   );
+
+  //   print("➡️ Sending command to device...");
+  //   // Send the command
+  //   final response = await comm!.sendCommand(bytes);
+
+  //   // Debug: show response in FlutterToast
+  //   if (response != null) {
+  //     String hexResponse = response
+  //         .map((b) => b.toRadixString(16).padLeft(2, '0'))
+  //         .join(' ');
+  //     print("Security Access Response (hex): $hexResponse");
+  //   } else {
+  //     print("Security Access Response is null");
+  //   }
+
+  //   return response;
+  // }
+
+
+  /// Known dongle unlock keys (ASCII "G100teerpa" and "G100pmispa").
+   static const List<String> knownSecurityKeys = [
+    '47568AFE56214E238000FFC3', // Hero dongles (from the working Hero project)
+    '47313030746565727061d13e', // AutoPeepal (G100teerpa)
+    '47313030706d69737061adb0', // Simpson (G100pmispa)
+  ];
+  /// Sends each known key and checks with Get Firmware Version whether the
+  /// dongle is unlocked. A locked dongle answers 20 02 <ch> 01 35 to everything.
   Future<Uint8List?> securityAccess() async {
-    String command;
-    // channelId defaults to '00' if null (matches .NET ChannelId = "00")
-    final ch = channelId ?? '00';
+    Uint8List? lastResp;
+    for (final key in knownSecurityKeys) {
+      final command = isChannel ? '500A$ch$key' : '500A$key';
+      final resp = await comm!.sendCommand(comm!.hexToBytes(command));
+      lastResp = resp;
+      print("🔐 SecurityAccess key ${key.substring(0, 8)}... -> "
+          "${resp == null ? 'null' : bytesToHex(resp)}");
 
-    if (isChannel) {
-      // .NET: command = "500a" + ChannelId + "47313030746565727061d13e"
-      command = '500A${ch}47313030706d69737061adb0';
-    } else {
-      command = '500A47313030706d69737061adb0';
+      final fw = await getFirmwareVersion();
+      final locked = fw == null ||
+          (fw.length >= 5 &&
+              fw[0] == 0x20 && fw[1] == 0x02 && fw[3] == 0x01 && fw[4] == 0x35);
+      print("🔐 Firmware after this key -> ${fw == null ? 'null' : bytesToHex(fw)}"
+          "${locked ? '  (still LOCKED)' : '  ✅ UNLOCKED'}");
+      if (!locked) return resp;
     }
-    print("📤 Security Command String: $command");
-    final bytes = comm!.hexToBytes(command);
-
-    print("📤 Security Command Bytes Length: ${bytes.length}");
-    print(
-      "📤 Security Command HEX: ${bytes.map((e) => e.toRadixString(16).padLeft(2, '0')).join(' ')}",
-    );
-
-    print("➡️ Sending command to device...");
-    // Send the command
-    final response = await comm!.sendCommand(bytes);
-
-    // Debug: show response in FlutterToast
-    if (response != null) {
-      String hexResponse = response
-          .map((b) => b.toRadixString(16).padLeft(2, '0'))
-          .join(' ');
-      print("Security Access Response (hex): $hexResponse");
-    } else {
-      print("Security Access Response is null");
-    }
-
-    return response;
+    return lastResp;
   }
-
   Future<Uint8List?> getWifiMacId() async {
     try {
       print("------Start_Get_Mac_Id------");
@@ -529,10 +557,15 @@ class DongleComm {
 
           // print("[DEBUG] Response status: $dataStatus");
 
-          if (dataStatus == "SENDAGAIN") {
-            // print("[INFO] SENDAGAIN triggered");
+                   if (dataStatus == "SENDAGAIN") {
+            final txHex = byteArrayToHex(sendBytes);
+            print("[SENDAGAIN #$noOfTimesSent] "
+                "TX=${txHex.length > 60 ? '${txHex.substring(0, 60)}...' : txHex} "
+                "RX=${byteArrayToHex(ecuResponseBytes)}");
 
             if (noOfTimesSent <= 5) {
+              // give the dongle a moment before resending (was 0 ms)
+              await Future.delayed(Duration(milliseconds: 50 * noOfTimesSent));
               continue; // retry sending (replaces goto)
             } else {
               // print("[ERROR] SENDAGAIN threshold crossed");
@@ -686,6 +719,15 @@ class DongleComm {
   }
 
   
+
+   /// Byte entry point (same name/parameters as the Hero library).
+  /// Sends through the existing can2xTxRx, so behaviour stays the same.
+  Future<ResponseArrayStatus> can2xTxRxBytes(
+    Uint8List payload, {
+    int? framelength,
+  }) {
+    return can2xTxRx(framelength ?? payload.length, byteArrayToHex(payload));
+  }
 
   String byteArrayToHex(Uint8List bytes) {
     return bytes
@@ -1937,6 +1979,9 @@ class DongleComm {
       return null;
     }
   }
+
+
+  
 
   Future<bool> rp1210DoipSetDeviceIp(
     Uint8List staticIp,

@@ -3,11 +3,14 @@
 class ApiUrls {
   ApiUrls._();
 
-  static const String baseUrl = "http://192.9.205.123/api/v1";
-  //static const String baseUrl = "https://sidia.simpsons.in/api/v1";
+   static const String baseUrl = "http://165.232.189.202/api/v1";
+  //static const String baseUrl = "http://192.9.205.123/api/v1";
 
   // Auth (only used to get the JWT token)
   static const String login = "$baseUrl/accounts/new1/login/";
+
+    // List No lookup: GET variant/list/?variant_code=<List No>
+  static const String variantList = "$baseUrl/variant/list/";
 
   // Data
   static const String models = "$baseUrl/models/get-models/";
