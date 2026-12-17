@@ -87,8 +87,14 @@ class FlashLane {
   final pidError = ''.obs;
   bool stopPidLoop = false;
 
-  // ---------------- Log ----------------
+    // ---------------- Log ----------------
   final activityLog = <LogEntry>[].obs;
+
+  // ---------------- Box open / minimised (kept per lane) ----------------
+  final flashExpanded = true.obs;
+  final dtcExpanded = true.obs;
+  final pidExpanded = true.obs;
+  final logExpanded = true.obs;
 
   bool get hasJob => resolvedFlashFileUrl.value != null && matchedEcu != null;
 

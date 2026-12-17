@@ -24,6 +24,8 @@ class LanePanel extends StatelessWidget {
         _ListNoCard(controller: controller, lane: lane, laneIndex: laneIndex),
         const SizedBox(height: 14),
         _LaneInfoCard(lane: lane),
+        const SizedBox(height: 12),
+        const DongleLegend(),
       ];
       final right = [
         _FlashCard(controller: controller, lane: lane, laneIndex: laneIndex),
@@ -31,6 +33,8 @@ class LanePanel extends StatelessWidget {
         _DtcCard(controller: controller, lane: lane, laneIndex: laneIndex),
         const SizedBox(height: 14),
         _PidCard(controller: controller, lane: lane, laneIndex: laneIndex),
+        const SizedBox(height: 14),
+        _LogCard(lane: lane),
       ];
 
       if (c.maxWidth >= 1000) {
@@ -41,15 +45,8 @@ class LanePanel extends StatelessWidget {
             children: [
               SizedBox(
                 width: 380,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ...left,
-                    const SizedBox(height: 14),
-                    Expanded(child: _LogCard(lane: lane)),
-                    const SizedBox(height: 10),
-                    const DongleLegend(),
-                  ],
+                child: SingleChildScrollView(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: left),
                 ),
               ),
               const SizedBox(width: 16),
@@ -66,12 +63,90 @@ class LanePanel extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [...left, const SizedBox(height: 14), ...right],
+        ),
+      );
+    });
+  }
+}
+
+/// Box with a header row and a minimise / expand arrow (same idea as Simpson).
+class CollapsibleCard extends StatelessWidget {
+  const CollapsibleCard({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.expanded,
+    required this.child,
+    this.accent = AppColors.blue,
+    this.trailing,
+    this.working = false,
+  });
+
+  final String title;
+  final IconData icon;
+  final RxBool expanded;
+  final Widget child;
+  final Color accent;
+  final Widget? trailing;
+  final bool working; // thin moving bar under the header
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final open = expanded.value;
+      return Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ...left,
-            const SizedBox(height: 14),
-            ...right,
-            const SizedBox(height: 14),
-            SizedBox(height: 240, child: _LogCard(lane: lane)),
+            InkWell(
+              onTap: expanded.toggle,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(icon, size: 18, color: accent),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                    ),
+                    if (trailing != null) ...[trailing!, const SizedBox(width: 6)],
+                    IconButton(
+                      tooltip: open ? 'Minimize' : 'Expand',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: expanded.toggle,
+                      icon: Icon(open ? Icons.expand_less : Icons.expand_more,
+                          color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (working)
+              LinearProgressIndicator(
+                minHeight: 3,
+                backgroundColor: Colors.white.withOpacity(0.06),
+                color: accent,
+              ),
+            if (open)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 18),
+                child: child,
+              ),
           ],
         ),
       );
@@ -107,7 +182,7 @@ class _ListNoCard extends StatelessWidget {
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 1),
               decoration: const InputDecoration(
                 hintText: 'Scan or type List No',
-                prefixIcon: Icon(Icons.document_scanner_rounded, color: AppColors.textSecondary),
+                prefixIcon: Icon(Icons.numbers_rounded),
               ),
             ),
             const SizedBox(height: 12),
@@ -207,11 +282,7 @@ class _FlashCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SectionCard(
-      title: 'Flashing',
-      icon: Icons.bolt_rounded,
-      accent: AppColors.red,
-      child: Obx(() {
+    return Obx(() {
         final flashing = lane.isFlashing.value;
         final reconnecting = lane.isReconnectingAfterFlash.value;
         final passed = lane.flashPassed.value;
@@ -231,7 +302,19 @@ class _FlashCard extends StatelessWidget {
                 : 'Ready - press Start Flash')
             : lane.flashStatus.value;
 
-        return Column(
+        return CollapsibleCard(
+          title: 'Flashing',
+          icon: Icons.bolt_rounded,
+          accent: AppColors.red,
+          expanded: lane.flashExpanded,
+          working: flashing || reconnecting,
+          trailing: flashing
+              ? Text('${(p * 100).toStringAsFixed(0)}%  •  ${lane.formattedElapsed}',
+                  style: const TextStyle(color: AppColors.blueLight, fontWeight: FontWeight.w700))
+              : (passed || failed)
+                  ? Pill(label: passed ? 'PASSED' : 'FAILED', color: color)
+                  : null,
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
@@ -304,9 +387,9 @@ class _FlashCard extends StatelessWidget {
               ),
             ],
           ],
+          ),
         );
-      }),
-    );
+      });
   }
 }
 
@@ -347,10 +430,12 @@ class _DtcCard extends StatelessWidget {
         body = Column(children: rows.map((r) => _DtcRowTile(row: r)).toList());
       }
 
-      return SectionCard(
+      return CollapsibleCard(
         title: 'DTC',
         icon: Icons.manage_search_rounded,
         accent: AppColors.red,
+        expanded: lane.dtcExpanded,
+        working: reading || clearing,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -463,9 +548,11 @@ class _PidCard extends StatelessWidget {
         );
       }
 
-      return SectionCard(
+      return CollapsibleCard(
         title: 'Live PID',
         icon: Icons.speed_rounded,
+        expanded: lane.pidExpanded,
+        working: playing || lane.isLoadingPid.value,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -550,55 +637,120 @@ class _LogCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.bgDeep,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(14, 10, 14, 8),
-            child: Row(children: [
-              Icon(Icons.terminal_rounded, size: 16, color: AppColors.blueLight),
-              SizedBox(width: 8),
-              Text('Activity Log', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-            ]),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: Obx(() {
-              final logs = lane.activityLog.toList();
-              return ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                itemCount: logs.length,
-                itemBuilder: (_, i) {
-                  final l = logs[i];
-                  final color = switch (l.level) {
-                    LogLevel.success => AppColors.green,
-                    LogLevel.error => AppColors.redLight,
-                    LogLevel.info => AppColors.textPrimary,
-                  };
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      SizedBox(
-                        width: 64,
-                        child: Text(l.timeLabel,
-                            style: const TextStyle(color: AppColors.grey, fontSize: 11.5, fontFamily: 'Consolas')),
-                      ),
-                      Expanded(child: Text(l.message, style: TextStyle(color: color, fontSize: 12.5))),
-                    ]),
-                  );
-                },
-              );
-            }),
-          ),
-        ],
+    return CollapsibleCard(
+      title: 'Activity Log',
+      icon: Icons.terminal_rounded,
+      expanded: lane.logExpanded,
+      trailing: Obx(() => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${lane.activityLog.length}',
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+              if (lane.logExpanded.value)
+                IconButton(
+                  tooltip: 'Open full screen',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _openFullScreen(lane),
+                  icon: const Icon(Icons.fullscreen_rounded, color: AppColors.textSecondary),
+                ),
+            ],
+          )),
+      child: Container(
+        height: 260,
+        decoration: BoxDecoration(
+          color: AppColors.bgDeep,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: _LogList(lane: lane),
       ),
     );
+  }
+
+  static void _openFullScreen(FlashLane lane) {
+    Get.dialog(
+      Dialog(
+        insetPadding: const EdgeInsets.all(32),
+        backgroundColor: AppColors.bg,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          height: double.infinity,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                color: AppColors.surface,
+                padding: const EdgeInsets.fromLTRB(18, 10, 8, 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.terminal_rounded, color: AppColors.blueLight, size: 20),
+                    const SizedBox(width: 10),
+                    Text('Lane ${lane.laneNumber}  •  Activity Log  (${lane.ip})',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Get.back(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(child: _LogList(lane: lane, fontSize: 14)),
+            ],
+          ),
+        ),
+      ),
+      barrierColor: Colors.black.withOpacity(0.7),
+    );
+  }
+}
+
+class _LogList extends StatelessWidget {
+  const _LogList({required this.lane, this.fontSize = 12.5});
+  final FlashLane lane;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final logs = lane.activityLog.toList();
+      if (logs.isEmpty) {
+        return const Center(
+          child: Text('No activity yet', style: TextStyle(color: AppColors.textSecondary)),
+        );
+      }
+      return ListView.builder(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        itemCount: logs.length,
+        itemBuilder: (_, i) {
+          final l = logs[i];
+          final color = switch (l.level) {
+            LogLevel.success => AppColors.green,
+            LogLevel.error => AppColors.redLight,
+            LogLevel.info => AppColors.textPrimary,
+          };
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(
+                width: fontSize * 5.4,
+                child: Text(l.timeLabel,
+                    style: TextStyle(color: AppColors.grey, fontSize: fontSize - 1, fontFamily: 'Consolas')),
+              ),
+              Expanded(child: SelectableText(l.message, style: TextStyle(color: color, fontSize: fontSize))),
+            ]),
+          );
+        },
+      );
+    });
   }
 }
 

@@ -25,7 +25,7 @@ class AppColors {
   static const Color textPrimary = Color(0xFFF2F5FF);
   static const Color textSecondary = Color(0xFF9AA6CC);
 
-  static const List<Color> blueGradient = [blue, blueDark];
+  static const List<Color> blueGradient = [blue, Color.fromARGB(255, 57, 93, 190)];
   static const List<Color> redGradient = [red, redDark];
   static const List<Color> brandGradient = [blue, red];
 }
