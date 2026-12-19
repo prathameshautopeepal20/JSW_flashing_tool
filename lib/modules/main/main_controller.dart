@@ -756,9 +756,16 @@ class MainController extends GetxController {
       if (flashJson.isEmpty) throw Exception('Flash JSON generation failed');
 
       // Hand the dongle over to the flash isolate (it opens its own socket).
-      await releaseDongleForLane(index);
-      dongleReleased = true;
-      await Future.delayed(const Duration(seconds: 2));
+              await releaseDongleForLane(index);
+        dongleReleased = true;
+        await Future.delayed(const Duration(seconds: 2));
+        // Do not start the flash until the dongle's port answers again.
+        final flashIp = lane.ip;
+        if (flashIp != null && flashIp.isNotEmpty) {
+          lane.logActivity('Waiting for the dongle before flashing...');
+          await _waitForDongleReady(
+              flashIp, _dongleFlashPort, const Duration(seconds: 40));
+        }
 
       lane.flashStatus.value = 'Flashing ECU...';
       lane.logActivity('Flashing ECU on its own isolate...');
